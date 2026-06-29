@@ -4,9 +4,12 @@ import { readEndpoint } from '@argentinadatos/core/src/utils/readEndpoint.ts'
 import { writeEndpoint } from '@argentinadatos/core/src/utils/writeEndpoint.ts'
 import * as cheerio from 'cheerio'
 import { collect } from 'collect.js'
+import { generateEndpointEstatico, generateEndpointEstaticoAll } from './actasEndpoints.ts'
+import { backfillTitulos } from './backfillTitulos.ts'
 import { ActasDatabaseService } from './database/service.ts'
 import { downloadPdf } from './downloadPdf.ts'
 import { parseActa } from './parseActa.ts'
+import { scrapeTitulo } from './scrapeTitulo.ts'
 
 export async function crawlActas({ year }: { year?: number } = {}): Promise<
   ActaData[]
@@ -75,6 +78,13 @@ export async function crawlActas({ year }: { year?: number } = {}): Promise<
 
       await generateEndpointEstatico(db, yearToSearch)
       await generateEndpointEstaticoAll(db)
+
+      try {
+        await backfillTitulos(db)
+      }
+      catch (error) {
+        console.error('❌ Error en backfill de títulos:', error)
+      }
     }
     finally {
       db.close()
@@ -82,24 +92,6 @@ export async function crawlActas({ year }: { year?: number } = {}): Promise<
   }
 
   return validActas
-}
-
-async function scrapeActas(actaId: number): Promise<string> {
-  try {
-    const url = `https://www.senado.gob.ar/votaciones/detalleActa/${actaId}`
-    const response = await fetch(url)
-    const html = await response.text()
-
-    const $ = cheerio.load(html)
-
-    const titulo = ($('div.row div.col-lg-6.col-sm-6:first-child p:nth-child(2)').text().trim()).replace(/[\n\t\r]/g, '').replace(/\s+/g, ' ')
-
-    return titulo
-  }
-  catch (error) {
-    console.error(`❌ Error al obtener título del Acta ${actaId}:`, error)
-    return ''
-  }
 }
 
 async function processActa(
@@ -114,7 +106,7 @@ async function processActa(
       return null
     }
 
-    const tituloFromHtml = await scrapeActas(actaId)
+    const tituloFromHtml = await scrapeTitulo(actaId)
 
     const finalTitulo = tituloFromHtml || titulo
 
@@ -169,16 +161,4 @@ function saveAll(data: any) {
     .all()
 
   writeEndpoint('/senado/actas', newData)
-}
-
-async function generateEndpointEstatico(db: ActasDatabaseService, año: number) {
-  const todosLosDatos = await db.getActasByAño(año)
-
-  writeEndpoint(`/senado/actas/${año}`, todosLosDatos)
-}
-
-async function generateEndpointEstaticoAll(db: ActasDatabaseService) {
-  const todosLosDatos = await db.getAllActas()
-
-  writeEndpoint('/senado/actas', todosLosDatos)
 }

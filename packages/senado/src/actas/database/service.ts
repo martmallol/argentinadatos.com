@@ -136,6 +136,22 @@ export class ActasDatabaseService {
     return result.rows.map((row: any) => JSON.parse(row.data))
   }
 
+  async getActasSinTitulo() {
+    const result = await this.db.execute({
+      sql: `
+        SELECT actaId, año, data
+        FROM senado_actas
+        WHERE titulo IS NULL OR TRIM(titulo) = ''
+        ORDER BY actaId ASC
+      `,
+    })
+    return result.rows.map((row: any) => ({
+      actaId: Number(row.actaId),
+      año: Number(row.año),
+      data: JSON.parse(row.data),
+    }))
+  }
+
   close() {
     this.db.close()
   }
